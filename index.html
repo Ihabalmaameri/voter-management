@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نظام إدارة بيانات الناخبين - Google Sheets</title>
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css">
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        .rtl {
+            direction: rtl;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        .voter-card {
+            transition: all 0.3s ease;
+        }
+
+            .voter-card:hover {
+                transform: translateY(-2px);
+                box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            }
+
+        .loading {
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% {
+                transform: rotate(0deg);
+            }
+
+            100% {
+                transform: rotate(360deg);
+            }
+        }
+
+        .notification {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            z-index: 1000;
+            transform: translateX(400px);
+            transition: transform 0.3s ease;
+        }
+
+            .notification.show {
+                transform: translateX(0);
+            }
+
+        .connection-status {
+            position: fixed;
+            bottom: 20px;
+            left: 20px;
+            z-index: 1000;
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+
+        .status-connected {
+            background-color: #10b981;
+            color: white;
+        }
+
+        .status-disconnected {
+            background-color: #ef4444;
+            color: white;
+        }
+
+        .status-connecting {
+            background-color: #f59e0b;
+            color: white;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 rtl">
+
+    <!-- Connection Status Indicator -->
+    <div id="connectionStatus" class="connection-status status-disconnected">
+        <i class="fas fa-circle mr-2"></i>
+        <span id="statusText">غير متصل بـ Google Sheets</span>
+    </div>
+
+    <!-- نافذة الإشعارات -->
+    <div id="notification" class="notification max-w-sm">
+        <div class="bg-white border-l-4 border-blue-500 rounded-lg shadow-lg p-4">
+            <div class="flex items-center">
+                <i class="fas fa-info-circle text-blue-500 ml-3"></i>
+                <p id="notificationText" class="text-gray-800"></p>
+                <button onclick="hideNotification()" class="mr-auto text-gray-400 hover:text-gray-600">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- صفحة تسجيل الدخول -->
+    <div id="loginPage" class="min-h-screen flex items-center justify-center">
+        <div class="max-w-md w-full bg-white rounded-lg shadow-lg p-8">
+            <div class="text-center mb-8">
+                <i class="fas fa-vote-yea text-4xl text-blue-600 mb-4"></i>
+                <h1 class="text-2xl font-bold text-gray-800">نظام إدارة بيانات الناخبين</h1>
+                <p class="text-gray-600 mt-2">الرجاء تسجيل الدخول للمتابعة</p>
+                <p class="text-sm text-green-600 mt-1">متصل بـ Google Sheets</p>
+            </div>
+
+            <form id="loginForm" class="space-y-6">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">اسم المستخدم</label>
+                    <div class="relative">
+                        <input type="text" id="username" class="w-full px-4 py-3 pr-10 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent" placeholder="أدخل اسم المستخدم" required>
+                        <i class="fas fa-user absolute right-3 top-3 text-gray-400"></i>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">كلمة المرور</label>
+                    <div class="relative">
+                        <input type="password" id="password" class="w-full px-4 py-3 pr-10 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent" placeholder="أدخل كلمة المرور" required>
+                        <i class="fas fa-lock absolute right-3 top-3 text-gray-400"></i>
+                    </div>
+                </div>
+
+                <button type="submit" class="w-full bg-blue-600 text-white py-3 px-4 rounded-lg hover:bg-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition duration-200">
+                    <span id="loginBtnText">تسجيل الدخول</span>
+                    <i id="loginLoader" class="fas fa-spinner loading hidden mr-2"></i>
+                </button>
+            </form>
+
+
+        </div>
+    </div>
+
+    <!-- الصفحة الرئيسية -->
+    <div id="mainPage" class="hidden">
+        <!-- شريط التنقل -->
+        <nav class="bg-blue-600 text-white shadow-lg">
+            <div class="max-w-7xl mx-auto px-4">
+                <div class="flex justify-between items-center py-4">
+                    <div class="flex items-center space-x-4 space-x-reverse">
+                        <i class="fas fa-vote-yea text-2xl"></i>
+                        <h1 class="text-xl font-bold">نظام إدارة بيانات الناخبين</h1>
+                        <span class="text-sm bg-green-500 px-2 py-1 rounded">Google Sheets</span>
+                    </div>
+
+                    <div class="flex items-center space-x-4 space-x-reverse">
+                        <span id="userWelcome" class="text-sm"></span>
+                        <button onclick="showSettings()" class="bg-yellow-500 hover:bg-yellow-600 px-4 py-2 rounded-lg transition duration-200" title="إعدادات Google Sheets">
+                            <i class="fas fa-cog"></i>
+                        </button>
+                        <button onclick="testConnection()" class="bg-green-500 hover:bg-green-600 px-4 py-2 rounded-lg transition duration-200" title="اختبار الاتصال">
+                            <i class="fas fa-wifi"></i>
+                        </button>
+                        <button onclick="logout()" class="bg-red-500 hover:bg-red-600 px-4 py-2 rounded-lg transition duration-200">
+                            <i class="fas fa-sign-out-alt ml-2"></i>
+                            تسجيل الخروج
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </nav>
+
+        <!-- لوحة التحكم -->
+        <div class="max-w-7xl mx-auto px-4 py-8">
+            <!-- إحصائيات سريعة -->
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
+                <div class="bg-white p-6 rounded-lg shadow">
+                    <div class="flex items-center">
+                        <i class="fas fa-users text-3xl text-blue-500"></i>
+                        <div class="mr-4">
+                            <p class="text-sm text-gray-600">إجمالي الناخبين</p>
+                            <p id="totalVoters" class="text-2xl font-bold text-gray-800">0</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-white p-6 rounded-lg shadow">
+                    <div class="flex items-center">
+                        <i class="fas fa-user-plus text-3xl text-green-500"></i>
+                        <div class="mr-4">
+                            <p class="text-sm text-gray-600">المضافين اليوم</p>
+                            <p id="todayAdded" class="text-2xl font-bold text-gray-800">0</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-white p-6 rounded-lg shadow">
+                    <div class="flex items-center">
+                        <i class="fas fa-building text-3xl text-purple-500"></i>
+                        <div class="mr-4">
+                            <p class="text-sm text-gray-600">المراكز الانتخابية</p>
+                            <p id="totalCenters" class="text-2xl font-bold text-gray-800">0</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-white p-6 rounded-lg shadow">
+                    <div class="flex items-center">
+                        <i class="fas fa-sync-alt text-3xl text-orange-500"></i>
+                        <div class="mr-4">
+                            <p class="text-sm text-gray-600">آخر تحديث</p>
+                            <p id="lastUpdate" class="text-sm font-bold text-gray-800">الآن</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- أزرار العمليات -->
+            <div class="flex flex-wrap gap-4 mb-6">
+                <button onclick="showAddForm()" class="bg-green-600 hover:bg-green-700 text-white px-6 py-3 rounded-lg transition duration-200">
+                    <i class="fas fa-plus ml-2"></i>
+                    إضافة ناخب جديد
+                </button>
+
+                <button onclick="refreshData()" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-lg transition duration-200">
+                    <i id="refreshIcon" class="fas fa-sync-alt ml-2"></i>
+                    <span id="refreshText">تحديث البيانات</span>
+                </button>
+
+                <button onclick="exportData()" class="bg-purple-600 hover:bg-purple-700 text-white px-6 py-3 rounded-lg transition duration-200">
+                    <i class="fas fa-download ml-2"></i>
+                    تصدير البيانات
+                </button>
+
+                <button onclick="openGoogleSheet()" class="bg-green-600 hover:bg-green-700 text-white px-6 py-3 rounded-lg transition duration-200">
+                    <i class="fab fa-google ml-2"></i>
+                    فتح Google Sheet
+                </button>
+
+                <div id="adminControls" class="hidden">
+                    <button onclick="showAllUsers()" class="bg-red-600 hover:bg-red-700 text-white px-6 py-3 rounded-lg transition duration-200">
+                        <i class="fas fa-users-cog ml-2"></i>
+                        إدارة المستخدمين
+                    </button>
+                </div>
+            </div>
+
+            <!-- البحث والفلترة -->
+            <div class="bg-white p-6 rounded-lg shadow mb-6">
+                <h3 class="text-lg font-bold mb-4">البحث والفلترة</h3>
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                    <div>
+                        <input type="text" id="searchName" placeholder="البحث بالاسم" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
+                    </div>
+                    <div>
+                        <input type="text" id="searchPhone" placeholder="البحث برقم الهاتف" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
+                    </div>
+                    <div>
+                        <input type="text" id="searchCenter" placeholder="رقم المركز الانتخابي" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
+                    </div>
+                    <div>
+                        <button onclick="searchVoters()" class="w-full bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition duration-200">
+                            <i class="fas fa-search ml-2"></i>
+                            بحث
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- قائمة الناخبين -->
+            <div class="bg-white rounded-lg shadow">
+                <div class="px-6 py-4 border-b border-gray-200">
+                    <h3 class="text-lg font-bold">قائمة الناخبين</h3>
+                </div>
+                <div class="p-6">
+                    <div id="votersGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                        <!-- سيتم إدراج بطاقات الناخبين هنا -->
+                    </div>
+
+                    <div id="emptyState" class="text-center py-12 hidden">
+                        <i class="fas fa-inbox text-4xl text-gray-400 mb-4"></i>
+                        <p class="text-gray-600">لا توجد بيانات ناخبين حتى الآن. حاول تحديث البيانات أو إضافة ناخب جديد.</p>
+                        <button onclick="showAddForm()" class="mt-4 bg-green-600 hover:bg-green-700 text-white px-6 py-2 rounded-lg">
+                            إضافة أول ناخب
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- نموذج إضافة/تعديل ناخب -->
+    <div id="voterModal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center z-50">
+        <div class="bg-white rounded-lg p-8 max-w-2xl w-full mx-4 max-h-screen overflow-y-auto">
+            <div class="flex justify-between items-center mb-6">
+                <h2 id="modalTitle" class="text-2xl font-bold text-gray-800">إضافة ناخب جديد</h2>
+                <button onclick="closeModal()" class="text-gray-400 hover:text-gray-600">
+                    <i class="fas fa-times text-xl"></i>
+                </button>
+            </div>
+
+            <form id="voterForm" class="space-y-4">
+                <input type="hidden" id="editingIndex" value="-1">
+                <input type="hidden" id="voterRowIndex" value="-1">
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">اسم الناخب *</label>
+                        <input type="text" id="voterName" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" required>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">تاريخ الميلاد *</label>
+                        <input type="date" id="voterBirth" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" required>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">رقم الهاتف *</label>
+                        <input type="tel" id="voterPhone" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" required>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">رقم المعرف *</label>
+                        <input type="text" id="voterID" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" required>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">رقم المركز الانتخابي *</label>
+                        <input type="number" id="centerNumber" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" required>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">اسم المركز *</label>
+                        <input type="text" id="centerName" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" required>
+                    </div>
+
+                    <div class="md:col-span-2">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">رقم بطاقة الناخب *</label>
+                        <input type="text" id="voterCard" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" required>
+                    </div>
+
+                    <div class="md:col-span-2">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">ملاحظات</label>
+                        <textarea id="voterNotes" rows="3" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" placeholder="أية ملاحظات إضافية..."></textarea>
+                    </div>
+                </div>
+
+                <div class="flex justify-end space-x-4 space-x-reverse pt-6 border-t border-gray-200">
+                    <button type="button" onclick="closeModal()" class="px-6 py-3 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50">
+                        إلغاء
+                    </button>
+                    <button type="submit" class="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                        <span id="saveButtonText">حفظ</span>
+                        <i id="saveLoader" class="fas fa-spinner loading hidden mr-2"></i>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- إعداد Google Sheets -->
+    <div id="settingsModal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center z-50">
+        <div class="bg-white rounded-lg p-8 max-w-2xl w-full mx-4 max-h-screen overflow-y-auto">
+            <h2 class="text-2xl font-bold text-gray-800 mb-6">إعداد Google Sheets</h2>
+            
+            <div class="space-y-6">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">رابط تطبيق الويب (Web App URL)</label>
+                    <input type="url" id="webAppUrl" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" placeholder="https://script.google.com/macros/s/...">
+                    <p class="text-sm text-gray-600 mt-2">الرابط الذي حصلت عليه من Google Apps Script بعد نشر التطبيق</p>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">رابط Google Sheet (اختياري)</label>
+                    <input type="url" id="sheetUrl" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" placeholder="https://docs.google.com/spreadsheets/d/...">
+                    <p class="text-sm text-gray-600 mt-2">رابط الجدول لفتحه مباشرة</p>
+                </div>
+
+                <div class="bg-blue-50 p-4 rounded-lg">
+                    <h3 class="font-bold text-blue-800 mb-2">خطوات الإعداد:</h3>
+                    <ol class="text-sm text-blue-700 space-y-1">
+                        <li>1. افتح Google Sheets وأنشئ جدولاً جديداً أو استخدم الجدول الموجود</li>
+                        <li>2. تأكد من أن الصف الأول يحتوي على العناوين: name, birth, phone, identityId, centerNumber, centerName, voterCard, notes, addedBy, addedDate</li>
+                        <li>3. اذهب إلى Extensions > Apps Script</li>
+                        <li>4. الصق الكود المرفق في المشروع</li>
+                        <li>5. احفظ المشروع واذهب إلى Deploy > New deployment</li>
+                        <li>6. اختر Web app وضع Execute as: Me و Who has access: Anyone</li>
+                        <li>7. انسخ Web app URL والصقه هنا</li>
+                    </ol>
+                </div>
+
+                <div class="bg-yellow-50 p-4 rounded-lg">
+                    <h3 class="font-bold text-yellow-800 mb-2">تنبيه أمني:</h3>
+                    <p class="text-sm text-yellow-700">عند اختيار "Anyone" في إعدادات النشر، تأكد من أن الجدول محمي بصلاحيات مناسبة لمنع الوصول غير المصرح به.</p>
+                </div>
+            </div>
+
+            <div class="flex justify-end space-x-4 space-x-reverse pt-6 border-t border-gray-200 mt-6">
+                <button onclick="closeSettings()" class="px-6 py-3 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50">
+                    إلغاء
+                </button>
+                <button onclick="testConnection()" class="px-6 py-3 bg-yellow-600 text-white rounded-lg hover:bg-yellow-700">
+                    اختبار الاتصال
+                </button>
+                <button onclick="saveSettings()" class="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                    حفظ الإعدادات
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // متغيرات النظام
+        let voters = [];
+        let currentUser = null;
+        let sheetConfig = {
+            webAppUrl: localStorage.getItem('webAppUrl') || '',
+            sheetUrl: localStorage.getItem('sheetUrl') || ''
+        };
+
+        // بيانات المستخدمين
+        const users = [
+            { username: 'admin', password: 'admin123', role: 'admin', name: 'المدير العام' },
+            { username: 'user1', password: 'user123', role: 'user', name: 'مستخدم 1' },
+            { username: 'user2', password: 'user456', role: 'user', name: 'مستخدم 2' }
+        ];
+
+        // تهيئة التطبيق
+        document.addEventListener('DOMContentLoaded', function () {
+            loadFromLocalStorage();
+            updateConnectionStatus();
+            
+            // إعداد معالجات الأحداث
+            document.getElementById('loginForm').addEventListener('submit', handleLogin);
+            document.getElementById('voterForm').addEventListener('submit', handleVoterSubmit);
+
+            // إعداد البحث المباشر
+            ['searchName', 'searchPhone', 'searchCenter'].forEach(id => {
+                document.getElementById(id).addEventListener('input', searchVoters);
+            });
+
+            // التحقق من تسجيل الدخول السابق
+            if (currentUser) {
+                showMainPage();
+                refreshData();
+            }
+
+            // اختبار الاتصال عند بدء التطبيق
+            if (sheetConfig.webAppUrl) {
+                testConnection();
+            }
+        });
+
+        // تحديث حالة الاتصال
+        function updateConnectionStatus() {
+            const statusElement = document.getElementById('connectionStatus');
+            const statusText = document.getElementById('statusText');
+            
+            if (!sheetConfig.webAppUrl) {
+                statusElement.className = 'connection-status status-disconnected';
+                statusText.textContent = 'لم يتم تكوين Google Sheets';
+            } else {
+                statusElement.className = 'connection-status status-connecting';
+                statusText.textContent = 'جاري التحقق من الاتصال...';
+            }
+        }
+
+        // اختبار الاتصال مع Google Sheets
+        async function testConnection() {
+            if (!sheetConfig.webAppUrl) {
+                showNotification('الرجاء إدخال رابط تطبيق الويب أولاً', 'warning');
+                showSettings();
+                return;
+            }
+
+            updateConnectionStatus();
+            const statusElement = document.getElementById('connectionStatus');
+            const statusText = document.getElementById('statusText');
+
+            try {
+                const response = await fetch(sheetConfig.webAppUrl, {
+                    method: 'POST',
+                    mode: 'cors',
+                    credentials: 'omit',
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded',
+                    },
+                    body: new URLSearchParams({ action: 'GET' }).toString()
+                });
+
+                if (response.ok) {
+                    const result = await response.json();
+                    if (result.status === 'success') {
+                        statusElement.className = 'connection-status status-connected';
+                        statusText.textContent = 'متصل بـ Google Sheets';
+                        showNotification('تم الاتصال بـ Google Sheets بنجاح', 'success');
+                        return true;
+                    }
+                }
+                throw new Error('فشل في الاتصال');
+            } catch (error) {
+                statusElement.className = 'connection-status status-disconnected';
+                statusText.textContent = 'فشل الاتصال بـ Google Sheets';
+                showNotification('فشل في الاتصال بـ Google Sheets. تحقق من الرابط والإعدادات.', 'error');
+                return false;
+            }
+        }
+
+        // معالجة تسجيل الدخول
+        async function handleLogin(e) {
+            e.preventDefault();
+            showLoginLoader(true);
+
+            const username = document.getElementById('username').value;
+            const password = document.getElementById('password').value;
+
+            // محاكاة تأخير الشبكة
+            await new Promise(resolve => setTimeout(resolve, 1000));
+
+            const user = users.find(u => u.username === username && u.password === password);
+
+            if (user) {
+                currentUser = user;
+                localStorage.setItem('currentUser', JSON.stringify(currentUser));
+                showMainPage();
+                showNotification(`مرحباً ${user.name}`, 'success');
+                refreshData();
+            } else {
+                showNotification('اسم المستخدم أو كلمة المرور غير صحيحة', 'error');
+            }
+
+            showLoginLoader(false);
+        }
+
+        // عرض الصفحة الرئيسية
+        function showMainPage() {
+            document.getElementById('loginPage').classList.add('hidden');
+            document.getElementById('mainPage').classList.remove('hidden');
+            document.getElementById('userWelcome').textContent = `مرحباً، ${currentUser.name}`;
+
+            if (currentUser.role === 'admin') {
+                document.getElementById('adminControls').classList.remove('hidden');
+            }
+
+            updateUI();
+        }
+
+        // تحديث واجهة المستخدم
+        function updateUI() {
+            const userVoters = currentUser.role === 'admin' ? voters : voters.filter(v => v.addedBy === currentUser.username);
+            
+            // تحديث الإحصائيات
+            document.getElementById('totalVoters').textContent = userVoters.length;
+            
+            const today = new Date().toDateString();
+            const todayAdded = userVoters.filter(v => new Date(v.addedDate).toDateString() === today).length;
+            document.getElementById('todayAdded').textContent = todayAdded;
+            
+            const uniqueCenters = [...new Set(userVoters.map(v => v.centerNumber))];
+            document.getElementById('totalCenters').textContent = uniqueCenters.length;
+            
+            document.getElementById('lastUpdate').textContent = new Date().toLocaleString('ar-IQ');
+
+            // عرض بطاقات الناخبين
+            displayVoters(userVoters);
+        }
+
+        // عرض بطاقات الناخبين
+        function displayVoters(votersToShow) {
+            const grid = document.getElementById('votersGrid');
+            const emptyState = document.getElementById('emptyState');
+
+            if (votersToShow.length === 0) {
+                grid.innerHTML = '';
+                emptyState.classList.remove('hidden');
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+            grid.innerHTML = votersToShow.map((voter, index) => `
+                <div class="voter-card bg-white p-6 rounded-lg shadow border-r-4 border-blue-500">
+                    <div class="flex justify-between items-start mb-4">
+                        <h3 class="text-lg font-bold text-gray-800">${voter.name}</h3>
+                        <div class="flex space-x-2 space-x-reverse">
+                            ${currentUser.role === 'admin' || voter.addedBy === currentUser.username ? `
+                                <button onclick="editVoter(${voters.indexOf(voter)})" class="text-blue-600 hover:text-blue-800" title="تعديل">
+                                    <i class="fas fa-edit"></i>
+                                </button>
+                                <button onclick="deleteVoter(${voters.indexOf(voter)})" class="text-red-600 hover:text-red-800" title="حذف">
+                                    <i class="fas fa-trash"></i>
+                                </button>
+                            ` : ''}
+                        </div>
+                    </div>
+                    
+                    <div class="space-y-2 text-sm text-gray-600">
+                        <p><i class="fas fa-calendar ml-2"></i> ${new Date(voter.birth).toLocaleDateString('ar-IQ')}</p>
+                        <p><i class="fas fa-phone ml-2"></i> ${voter.phone}</p>
+                        <p><i class="fas fa-id-card ml-2"></i> ${voter.identityId}</p>
+                        <p><i class="fas fa-building ml-2"></i> ${voter.centerName} (${voter.centerNumber})</p>
+                        <p><i class="fas fa-vote-yea ml-2"></i> ${voter.voterCard}</p>
+                        ${voter.notes ? `<p><i class="fas fa-sticky-note ml-2"></i> ${voter.notes}</p>` : ''}
+                    </div>
+                    
+                    <div class="mt-4 pt-4 border-t border-gray-200 text-xs text-gray-500">
+                        <p>أضيف بواسطة: ${voter.addedBy}</p>
+                        <p>التاريخ: ${new Date(voter.addedDate).toLocaleString('ar-IQ')}</p>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // البحث في الناخبين
+        function searchVoters() {
+            const nameQuery = document.getElementById('searchName').value.toLowerCase();
+            const phoneQuery = document.getElementById('searchPhone').value;
+            const centerQuery = document.getElementById('searchCenter').value;
+
+            const userVoters = currentUser.role === 'admin' ? voters : voters.filter(v => v.addedBy === currentUser.username);
+            
+            const filteredVoters = userVoters.filter(voter => {
+                const matchName = !nameQuery || voter.name.toLowerCase().includes(nameQuery);
+                const matchPhone = !phoneQuery || voter.phone.includes(phoneQuery);
+                const matchCenter = !centerQuery || voter.centerNumber.toString().includes(centerQuery);
+                
+                return matchName && matchPhone && matchCenter;
+            });
+
+            displayVoters(filteredVoters);
+        }
+
+        // عرض نموذج إضافة ناخب
+        function showAddForm() {
+            document.getElementById('modalTitle').textContent = 'إضافة ناخب جديد';
+            document.getElementById('editingIndex').value = '-1';
+            document.getElementById('voterRowIndex').value = '-1';
+            document.getElementById('voterForm').reset();
+            document.getElementById('voterModal').classList.add('flex');
+            document.getElementById('voterModal').classList.remove('hidden');
+        }
+
+        // تعديل ناخب
+        function editVoter(index) {
+            const voter = voters[index];
+            if (!voter) return;
+            
+            if (currentUser.role !== 'admin' && voter.addedBy !== currentUser.username) {
+                showNotification('لا يمكنك تعديل بيانات ناخب لم تقم بإضافته', 'error');
+                return;
+            }
+            
+            document.getElementById('modalTitle').textContent = 'تعديل بيانات الناخب';
+            document.getElementById('editingIndex').value = index;
+            document.getElementById('voterRowIndex').value = voter.rowIndex;
+
+            document.getElementById('voterName').value = voter.name;
+            document.getElementById('voterBirth').value = voter.birth;
+            document.getElementById('voterPhone').value = voter.phone;
+            document.getElementById('voterID').value = voter.identityId;
+            document.getElementById('centerNumber').value = voter.centerNumber;
+            document.getElementById('centerName').value = voter.centerName;
+            document.getElementById('voterCard').value = voter.voterCard;
+            document.getElementById('voterNotes').value = voter.notes || '';
+
+            document.getElementById('voterModal').classList.add('flex');
+            document.getElementById('voterModal').classList.remove('hidden');
+        }
+
+        // حذف ناخب
+        async function deleteVoter(index) {
+            const voter = voters[index];
+            if (!voter) return;
+            
+            if (currentUser.role !== 'admin' && voter.addedBy !== currentUser.username) {
+                showNotification('لا يمكنك حذف بيانات ناخب لم تقم بإضافته', 'error');
+                return;
+            }
+            
+            if (confirm(`هل أنت متأكد من حذف بيانات الناخب "${voter.name}"؟`)) {
+                showNotification('جاري الحذف...', 'info');
+                const success = await syncWithGoogleSheets('DELETE', { rowIndex: voter.rowIndex });
+                
+                if (success) {
+                    voters.splice(index, 1);
+                    saveToLocalStorage();
+                    updateUI();
+                    showNotification('تم حذف بيانات الناخب بنجاح', 'success');
+                } else {
+                    showNotification('فشل حذف البيانات من Google Sheets', 'error');
+                }
+            }
+        }
+
+        // معالجة إرسال نموذج الناخب
+        async function handleVoterSubmit(e) {
+            e.preventDefault();
+            showSaveLoader(true);
+
+            const editingIndex = parseInt(document.getElementById('editingIndex').value);
+            const voterData = {
+                name: document.getElementById('voterName').value,
+                birth: document.getElementById('voterBirth').value,
+                phone: document.getElementById('voterPhone').value,
+                identityId: document.getElementById('voterID').value,
+                centerNumber: document.getElementById('centerNumber').value,
+                centerName: document.getElementById('centerName').value,
+                voterCard: document.getElementById('voterCard').value,
+                notes: document.getElementById('voterNotes').value,
+                addedBy: currentUser.username,
+                addedDate: new Date().toISOString()
+            };
+
+            let success = false;
+            
+            if (editingIndex >= 0) {
+                // تعديل
+                voterData.rowIndex = parseInt(document.getElementById('voterRowIndex').value);
+                voterData.addedDate = voters[editingIndex].addedDate; // الاحتفاظ بتاريخ الإضافة الأصلي
+                success = await syncWithGoogleSheets('UPDATE', voterData);
+                
+                if (success) {
+                    voters[editingIndex] = { ...voters[editingIndex], ...voterData };
+                    showNotification('تم تحديث بيانات الناخب بنجاح', 'success');
+                }
+            } else {
+                // إضافة
+                success = await syncWithGoogleSheets('APPEND', voterData);
+                
+                if (success) {
+                    await refreshData(); // تحديث لجلب رقم الصف الجديد
+                    showNotification('تم إضافة الناخب بنجاح', 'success');
+                }
+            }
+
+            if (success) {
+                saveToLocalStorage();
+                updateUI();
+                closeModal();
+            } else {
+                showNotification('فشل حفظ البيانات في Google Sheets. تحقق من الرابط والصلاحيات.', 'error');
+            }
+            
+            showSaveLoader(false);
+        }
+
+        // إغلاق النافذة المنبثقة
+        function closeModal() {
+            document.getElementById('voterModal').classList.add('hidden');
+            document.getElementById('voterModal').classList.remove('flex');
+        }
+
+        // تحديث البيانات من Google Sheets
+        async function refreshData() {
+            if (!sheetConfig.webAppUrl) {
+                showNotification('الرجاء إدخال رابط تطبيق الويب في الإعدادات أولاً', 'warning');
+                showSettings();
+                return;
+            }
+            
+            const refreshIcon = document.getElementById('refreshIcon');
+            const refreshText = document.getElementById('refreshText');
+            refreshIcon.classList.add('loading');
+            refreshText.textContent = 'جاري التحديث...';
+            showNotification('جاري تحديث البيانات من Google Sheets...', 'info');
+
+            const data = await syncWithGoogleSheets('GET');
+            
+            if (data !== null) {
+                voters = data;
+                saveToLocalStorage();
+                updateUI();
+                showNotification('تم تحديث البيانات بنجاح', 'success');
+            } else {
+                showNotification('فشل تحديث البيانات. تحقق من الرابط والصلاحيات.', 'error');
+            }
+            
+            refreshIcon.classList.remove('loading');
+            refreshText.textContent = 'تحديث البيانات';
+        }
+
+        // دالة المزامنة الرئيسية مع Google Sheets
+        async function syncWithGoogleSheets(action, payload = {}) {
+            if (!sheetConfig.webAppUrl) {
+                return action === 'GET' ? [] : false;
+            }
+
+            try {
+                const params = { action, ...payload };
+                const response = await fetch(sheetConfig.webAppUrl, {
+                    method: 'POST',
+                    mode: 'cors',
+                    credentials: 'omit',
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded',
+                    },
+                    body: new URLSearchParams(params).toString()
+                });
+
+                if (!response.ok) {
+                    console.error('Network response was not ok', response);
+                    return action === 'GET' ? null : false;
+                }
+
+                const result = await response.json();
+
+                if (result.status === 'success') {
+                    if (action === 'GET') {
+                        // تحويل البيانات القادمة من الشيت إلى كائنات منظمة
+                        return result.data.map(item => ({
+                            rowIndex: item.rowIndex,
+                            name: item.name || '',
+                            birth: item.birth || '',
+                            phone: item.phone || '',
+                            identityId: item.identityId || '',
+                            centerNumber: item.centerNumber || '',
+                            centerName: item.centerName || '',
+                            voterCard: item.voterCard || '',
+                            notes: item.notes || '',
+                            addedBy: item.addedBy || '',
+                            addedDate: item.addedDate || new Date().toISOString()
+                        }));
+                    }
+                    return true; // للعمليات الأخرى
+                } else {
+                    console.error('Error from Google Sheets script:', result.message);
+                    return action === 'GET' ? null : false;
+                }
+
+            } catch (error) {
+                console.error('Fetch error:', error);
+                return action === 'GET' ? null : false;
+            }
+        }
+
+        // تصدير البيانات
+        function exportData() {
+            const userVoters = currentUser.role === 'admin' ? voters : voters.filter(v => v.addedBy === currentUser.username);
+
+            if (userVoters.length === 0) {
+                showNotification('لا توجد بيانات للتصدير', 'warning');
+                return;
+            }
+
+            const headers = ['الاسم', 'المواليد', 'الهاتف', 'المعرف', 'رقم المركز', 'اسم المركز', 'بطاقة الناخب', 'الملاحظات', 'أضيف بواسطة', 'تاريخ الإضافة'];
+            let csvContent = "data:text/csv;charset=utf-8," + headers.join(',') + '\n';
+
+            userVoters.forEach(voter => {
+                const row = [
+                    voter.name, voter.birth, voter.phone, voter.identityId,
+                    voter.centerNumber, voter.centerName, voter.voterCard,
+                    voter.notes || '', voter.addedBy, new Date(voter.addedDate).toLocaleString('ar-IQ')
+                ].map(field => `"${String(field).replace(/"/g, '""')}"`).join(',');
+                csvContent += row + '\n';
+            });
+
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement('a');
+            link.setAttribute('href', encodedUri);
+            link.setAttribute('download', `voters_data_${new Date().toISOString().split('T')[0]}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+
+            showNotification('تم بدء تصدير البيانات بنجاح', 'success');
+        }
+
+        // فتح Google Sheet
+        function openGoogleSheet() {
+            if (sheetConfig.sheetUrl) {
+                window.open(sheetConfig.sheetUrl, '_blank');
+            } else {
+                showNotification('الرجاء إدخال رابط Google Sheet في الإعدادات', 'warning');
+                showSettings();
+            }
+        }
+
+        // تسجيل الخروج
+        function logout() {
+            if (confirm('هل أنت متأكد من تسجيل الخروج؟')) {
+                currentUser = null;
+                localStorage.removeItem('currentUser');
+                voters = []; // تفريغ البيانات عند الخروج
+                document.getElementById('mainPage').classList.add('hidden');
+                document.getElementById('loginPage').classList.remove('hidden');
+                document.getElementById('loginForm').reset();
+                showNotification('تم تسجيل الخروج بنجاح', 'info');
+            }
+        }
+
+        // عرض مؤشرات التحميل
+        function showLoginLoader(show) {
+            document.getElementById('loginBtnText').classList.toggle('hidden', show);
+            document.getElementById('loginLoader').classList.toggle('hidden', !show);
+        }
+
+        function showSaveLoader(show) {
+            document.getElementById('saveButtonText').classList.toggle('hidden', show);
+            document.getElementById('saveLoader').classList.toggle('hidden', !show);
+        }
+
+        // عرض وإخفاء الإشعارات
+        function showNotification(message, type = 'info') {
+            const notification = document.getElementById('notification');
+            const notificationText = document.getElementById('notificationText');
+            const notificationElement = notification.firstElementChild;
+            const icon = notificationElement.querySelector('i');
+
+            notificationText.textContent = message;
+            notificationElement.className = 'bg-white border-l-4 rounded-lg shadow-lg p-4';
+
+            switch (type) {
+                case 'success':
+                    notificationElement.classList.add('border-green-500');
+                    icon.className = 'fas fa-check-circle text-green-500 ml-3';
+                    break;
+                case 'error':
+                    notificationElement.classList.add('border-red-500');
+                    icon.className = 'fas fa-exclamation-circle text-red-500 ml-3';
+                    break;
+                case 'warning':
+                    notificationElement.classList.add('border-yellow-500');
+                    icon.className = 'fas fa-exclamation-triangle text-yellow-500 ml-3';
+                    break;
+                default:
+                    notificationElement.classList.add('border-blue-500');
+                    icon.className = 'fas fa-info-circle text-blue-500 ml-3';
+            }
+
+            notification.classList.add('show');
+            setTimeout(() => hideNotification(), 5000);
+        }
+
+        function hideNotification() {
+            document.getElementById('notification').classList.remove('show');
+        }
+
+        // حفظ البيانات محلياً
+        function saveToLocalStorage() {
+            localStorage.setItem('voters', JSON.stringify(voters));
+            localStorage.setItem('webAppUrl', sheetConfig.webAppUrl);
+            localStorage.setItem('sheetUrl', sheetConfig.sheetUrl);
+        }
+
+        // تحميل البيانات من التخزين المحلي
+        function loadFromLocalStorage() {
+            const savedVoters = localStorage.getItem('voters');
+            const savedUser = localStorage.getItem('currentUser');
+            const savedWebAppUrl = localStorage.getItem('webAppUrl');
+            const savedSheetUrl = localStorage.getItem('sheetUrl');
+
+            if (savedVoters) voters = JSON.parse(savedVoters);
+            if (savedUser) currentUser = JSON.parse(savedUser);
+            if (savedWebAppUrl) sheetConfig.webAppUrl = savedWebAppUrl;
+            if (savedSheetUrl) sheetConfig.sheetUrl = savedSheetUrl;
+        }
+
+        // دوال الإعدادات
+        function showSettings() {
+            document.getElementById('webAppUrl').value = sheetConfig.webAppUrl;
+            document.getElementById('sheetUrl').value = sheetConfig.sheetUrl;
+            document.getElementById('settingsModal').classList.add('flex');
+            document.getElementById('settingsModal').classList.remove('hidden');
+        }
+
+        function closeSettings() {
+            document.getElementById('settingsModal').classList.add('hidden');
+            document.getElementById('settingsModal').classList.remove('flex');
+        }
+
+        function saveSettings() {
+            sheetConfig.webAppUrl = document.getElementById('webAppUrl').value;
+            sheetConfig.sheetUrl = document.getElementById('sheetUrl').value;
+            saveToLocalStorage();
+            closeSettings();
+            showNotification('تم حفظ الإعدادات بنجاح. سيتم الآن اختبار الاتصال.', 'success');
+            testConnection();
+        }
+
+        // عرض جميع المستخدمين (للأدمن فقط)
+        function showAllUsers() {
+            if (currentUser.role !== 'admin') return;
+            alert('هذه الميزة مخصصة للأدمن لعرض المستخدمين.');
+        }
+
+        // إغلاق النوافذ المنبثقة بالضغط على Escape
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') {
+                closeModal();
+                closeSettings();
+            }
+        });
+    </script>
+</body>
+</html>
+
